@@ -4,8 +4,8 @@
 ARG FEDORA_VERSION=45
 # <OS>_PRS are merged on top of <OS>_COMMIT, <OS>_SOURCE holds the built OS
 # renovate: datasource=git-refs depName=https://github.com/aros-development-team/AROS currentValue=master
-ARG AROS_COMMIT=3d417870d375a67f9ccd2e657567a5d40caf6193
-ARG AROS_PRS="2340:a474ec31478f"
+ARG AROS_COMMIT=83004d5cc9f5b3703d531c26f421d45d7a35f9fb
+ARG AROS_PRS=""
 ARG AROS_SOURCE=aros-build
 # renovate: datasource=git-refs depName=https://github.com/ApolloTeam-dev/ApolloOS currentValue=master
 ARG APOLLOOS_COMMIT=6230dc2a8692e422e11a5ec3776f365c97d5a75d
@@ -15,12 +15,10 @@ ARG APOLLOOS_SOURCE=apolloos-build
 ARG AMIGAOS_VERSION=3.2.3
 # the base stage, or an amiga-fsuae image to build the OS images on
 ARG BASE=base
-# FS-UAE from the upstream fs-uae-3 branch, plus uaelib function 120, which
-# takes the PCMCIA card out of the slot and puts it back, and the serial timer
-# fix of pull request 399
-ARG FSUAE_REPO=https://github.com/pulchart/fs-uae.git
-# renovate: datasource=git-refs depName=https://github.com/pulchart/fs-uae currentValue=wip/jpu/next
-ARG FSUAE_COMMIT=270ca440c46c80f5337b40003e2b5ef931d537f2
+# FS-UAE from the upstream fs-uae-3 branch
+ARG FSUAE_REPO=https://github.com/FrodeSolheim/fs-uae.git
+# renovate: datasource=git-refs depName=https://github.com/FrodeSolheim/fs-uae currentValue=fs-uae-3
+ARG FSUAE_COMMIT=50bb364c5463a8d2a9d9577a6a2611381de4be9d
 
 # the FS-UAE source; podman build --build-context fs-uae-source=<dir> takes
 # <dir>/src instead
