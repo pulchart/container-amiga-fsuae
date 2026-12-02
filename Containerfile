@@ -4,7 +4,7 @@
 ARG FEDORA_VERSION=45
 # <OS>_PRS are merged on top of <OS>_COMMIT, <OS>_SOURCE holds the built OS
 # renovate: datasource=git-refs depName=https://github.com/aros-development-team/AROS currentValue=master
-ARG AROS_COMMIT=83004d5cc9f5b3703d531c26f421d45d7a35f9fb
+ARG AROS_COMMIT=9a0c82c1e19df04b8f4e79dff0e447de70599b07
 ARG AROS_PRS=""
 ARG AROS_SOURCE=aros-build
 # renovate: datasource=git-refs depName=https://github.com/ApolloTeam-dev/ApolloOS currentValue=master
