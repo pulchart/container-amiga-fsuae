@@ -49,6 +49,18 @@
         "ubuntu"
       ],
       "enabled": false
+    },
+    {
+      "description": "git-refs pins follow their branch, never a tag",
+      "matchDatasources": [
+        "git-refs"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "enabled": false
     }
   ],
   "schedule": [
