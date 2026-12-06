@@ -7,9 +7,10 @@ ARG FEDORA_VERSION=45
 ARG AROS_COMMIT=9a0c82c1e19df04b8f4e79dff0e447de70599b07
 ARG AROS_PRS=""
 ARG AROS_SOURCE=aros-build
-# renovate: datasource=git-refs depName=https://github.com/ApolloTeam-dev/ApolloOS currentValue=master
-ARG APOLLOOS_COMMIT=6230dc2a8692e422e11a5ec3776f365c97d5a75d
-ARG APOLLOOS_PRS="163:fbc38be5255b 164:6d51ee88bc83 165:cefa58fa65c7 166:8554dbaf88a7 167:a3a965478f28"
+# ApolloTeam-dev/ApolloOS is frozen with pull requests disabled, so ApolloOS comes from our fork
+# renovate: datasource=git-refs depName=https://github.com/pulchart/ApolloOS currentValue=master
+ARG APOLLOOS_COMMIT=65504d59762b03e8317a734beddea4140d768a0c
+ARG APOLLOOS_PRS=""
 ARG APOLLOOS_SOURCE=apolloos-build
 # AmigaOS that amigaos-test boots: 3.2.3 or 3.1
 ARG AMIGAOS_VERSION=3.2.3
@@ -311,7 +312,7 @@ RUN w=$(mktemp -d) \
 # ApolloOS for UAE, configured as its BuildApolloOS_UAE workflow
 FROM os-build AS apolloos-build
 
-ARG APOLLOOS_REPO=https://github.com/ApolloTeam-dev/ApolloOS.git
+ARG APOLLOOS_REPO=https://github.com/pulchart/ApolloOS.git
 ARG APOLLOOS_COMMIT
 ARG APOLLOOS_PRS
 
