@@ -14,7 +14,7 @@ defaults:
 jobs:
   copy:
     if: github.triggering_actor == github.repository_owner && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     environment: dockerhub
     steps:
       - name: Copy the release tags from GHCR to Docker Hub
