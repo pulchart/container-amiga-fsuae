@@ -4,7 +4,7 @@
 ARG FEDORA_VERSION=45
 # <OS>_PRS are merged on top of <OS>_COMMIT, <OS>_SOURCE holds the built OS
 # renovate: datasource=git-refs depName=https://github.com/aros-development-team/AROS currentValue=master
-ARG AROS_COMMIT=9a0c82c1e19df04b8f4e79dff0e447de70599b07
+ARG AROS_COMMIT=9f80e3e555cc01f9c142cce1a1af769fa4d6ba39
 ARG AROS_PRS=""
 ARG AROS_SOURCE=aros-build
 # ApolloTeam-dev/ApolloOS is frozen with pull requests disabled, so ApolloOS comes from our fork
