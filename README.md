@@ -33,13 +33,15 @@ An OS image names its system directory in `AMIGA_SYSTEM` and its ROM in `AMIGA_K
 
 ## Versions
 
-`FEDORA_VERSION`, `AROS_COMMIT`, `APOLLOOS_COMMIT` and `FSUAE_COMMIT` are pinned in the `Containerfile`. Renovate keeps one pull request with all updates and refreshes it daily between 4 and 8 UTC. The commits follow `master` of AROS and ApolloOS and `fs-uae-3` of FS-UAE. Fedora releases come from endoflife.date, so no prerelease.
+`FEDORA_VERSION`, `AROS_COMMIT`, `APOLLOOS_COMMIT` and `FSUAE_COMMIT` are pinned in the `Containerfile`. Renovate keeps one pull request with all updates and refreshes it daily between 4 and 8 UTC. The commits follow `master` of AROS, `master` of our ApolloOS fork and `fs-uae-3` of FS-UAE. Fedora releases come from endoflife.date, so no prerelease.
 
 FS-UAE (RPM Fusion) and amitools (PyPI) take their newest release at every build. Tags and labels come from the versions found in the image.
 
 The `fs-uae` program itself is built from [FrodeSolheim/fs-uae](https://github.com/FrodeSolheim/fs-uae) at `FSUAE_COMMIT`, branch `fs-uae-3`. It has uaelib function 120 ([#398](https://github.com/FrodeSolheim/fs-uae/pull/398)), which takes the PCMCIA card out of the slot and puts it back from the Amiga side, so a test can keep the slot empty, and the serial timer fix ([#399](https://github.com/FrodeSolheim/fs-uae/pull/399)). In cycle exact mode every character written to the serial port queued another timer event, so debug output filled the event queue and could drop an INTENA write, which hangs the emulated system. The images set `FSUAE_PCMCIA_HOTPLUG=1` and the label `fsuae.commit`. Locally, `podman build --build-context fs-uae-source=<dir>` builds `<dir>/src` instead of the commit.
 
 AROS and ApolloOS build from source at their commit, with the pull requests in `AROS_PRS` and `APOLLOOS_PRS` merged on top. Each pull request is pinned to a prefix of its head commit as `<number>:<head commit prefix>`, so a pull request that moved stops the build until its pin is updated. `os-source.sh` does the fetch and the merges.
+
+[ApolloTeam-dev/ApolloOS](https://github.com/ApolloTeam-dev/ApolloOS) is frozen and has pull requests disabled until a new ApolloOS R10 repository replaces it. ApolloOS therefore builds from `master` of our fork [pulchart/ApolloOS](https://github.com/pulchart/ApolloOS), which is the frozen `master` with pull requests 163 to 167 merged.
 
 A build takes the OS from an earlier image of the pull request or from the released `latest` when its `<os>.build` label matches the hash of the build stages, the commit, the pull requests and `os-source.sh`, so an OS builds only when one of them changes. Locally, `podman build --build-arg AROS_SOURCE=<image>` or `APOLLOOS_SOURCE=<image>` takes the OS from that image without the label check.
 
@@ -109,6 +111,6 @@ The build recipes are MPL-2.0 (`LICENSE`). The software in the images keeps its 
 |---|---|---|
 | FS-UAE | GPL-2.0-or-later | [fs-uae.net](https://fs-uae.net), RPM Fusion source package; the program from [FrodeSolheim/fs-uae](https://github.com/FrodeSolheim/fs-uae) at `fsuae.commit` |
 | AROS | AROS Public License | [aros-development-team/AROS](https://github.com/aros-development-team/AROS) at `aros.commit` with `aros.prs` |
-| ApolloOS | AROS Public License | [ApolloTeam-dev/ApolloOS](https://github.com/ApolloTeam-dev/ApolloOS) at `apolloos.commit` with `apolloos.prs` |
+| ApolloOS | AROS Public License | [pulchart/ApolloOS](https://github.com/pulchart/ApolloOS), a fork of the frozen [ApolloTeam-dev/ApolloOS](https://github.com/ApolloTeam-dev/ApolloOS), at `apolloos.commit` |
 | amitools | GPL-2.0-or-later | [cnvogelg/amitools](https://github.com/cnvogelg/amitools) |
 | Fedora packages | per package | Fedora source packages |
