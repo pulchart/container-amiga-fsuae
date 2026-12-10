@@ -1,4 +1,4 @@
-# Images that run Amiga software headless in FS-UAE, see README.md
+# Images that run Amiga software headless in FS-UAE or WinUAE, see README.md
 
 # renovate: datasource=endoflife-date depName=fedora
 ARG FEDORA_VERSION=45
@@ -12,14 +12,19 @@ ARG AROS_SOURCE=aros-build
 ARG APOLLOOS_COMMIT=65504d59762b03e8317a734beddea4140d768a0c
 ARG APOLLOOS_PRS=""
 ARG APOLLOOS_SOURCE=apolloos-build
-# AmigaOS that amigaos-test boots: 3.2.3 or 3.1
+# AmigaOS of the amigaos stage: 3.2.3 or 3.1
 ARG AMIGAOS_VERSION=3.2.3
-# the base stage, or an amiga-fsuae image to build the OS images on
-ARG BASE=base
+# the emulator the OS images build on, fsuae or winuae, and its stage or an amiga-<emulator> image
+ARG EMULATOR=fsuae
+ARG EMULATOR_IMAGE=${EMULATOR}
 # FS-UAE from the upstream fs-uae-3 branch
 ARG FSUAE_REPO=https://github.com/FrodeSolheim/fs-uae.git
 # renovate: datasource=git-refs depName=https://github.com/FrodeSolheim/fs-uae currentValue=fs-uae-3
 ARG FSUAE_COMMIT=50bb364c5463a8d2a9d9577a6a2611381de4be9d
+# WinUAE from the upstream master branch
+ARG WINUAE_REPO=https://github.com/tonioni/WinUAE.git
+# renovate: datasource=git-refs depName=https://github.com/tonioni/WinUAE currentValue=master
+ARG WINUAE_COMMIT=5d777c86541eb586f67b38df561b73b70ac54706
 
 # the FS-UAE source; podman build --build-context fs-uae-source=<dir> takes
 # <dir>/src instead
@@ -54,15 +59,13 @@ RUN ./bootstrap \
     && make -j"$(nproc)" \
     && strip fs-uae
 
+# Xvfb, X tools, amitools and disk tools of both emulator images
 FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS base
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # hadolint ignore=DL3013,DL3041
 RUN dnf install -y \
-        "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
-    && dnf install -y \
-        fs-uae \
         xorg-x11-server-Xvfb xauth xdotool \
         python3 python3-pip python3-pyyaml python3-pillow \
         mtools dosfstools exfatprogs lhasa \
@@ -71,21 +74,77 @@ RUN dnf install -y \
     && dnf clean all \
     && rm -rf /root/.cache
 
+ENV SDL_VIDEODRIVER=x11 \
+    SDL_AUDIODRIVER=dummy
+
+LABEL org.opencontainers.image.source="https://github.com/pulchart/container-amiga-fsuae" \
+      org.opencontainers.image.url="https://github.com/pulchart/container-amiga-fsuae" \
+      org.opencontainers.image.vendor="Jaroslav Pulchart" \
+      org.opencontainers.image.licenses="NOASSERTION"
+
+
+FROM base AS fsuae
+
+# hadolint ignore=DL3041
+RUN dnf install -y \
+        "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
+    && dnf install -y fs-uae \
+    && dnf clean all
+
 # the RPM Fusion package brings the libraries and data files, the build the program
 COPY --from=fs-uae-build /src/fs-uae /usr/bin/fs-uae
 ARG FSUAE_COMMIT
 LABEL fsuae.commit="${FSUAE_COMMIT}"
 
-ENV SDL_VIDEODRIVER=x11 \
-    SDL_AUDIODRIVER=dummy \
-    FSUAE_PCMCIA_HOTPLUG=1
+ENV FSUAE_PCMCIA_HOTPLUG=1
 
 LABEL org.opencontainers.image.title="amiga-fsuae" \
-      org.opencontainers.image.description="FS-UAE, Xvfb, X tools, amitools and disk tools for headless Amiga tests" \
-      org.opencontainers.image.source="https://github.com/pulchart/container-amiga-fsuae" \
-      org.opencontainers.image.url="https://github.com/pulchart/container-amiga-fsuae" \
-      org.opencontainers.image.vendor="Jaroslav Pulchart" \
-      org.opencontainers.image.licenses="NOASSERTION"
+      org.opencontainers.image.description="FS-UAE, Xvfb, X tools, amitools and disk tools for headless Amiga tests"
+
+
+# the WinUAE source; podman build --build-context winuae-source=<dir> takes
+# <dir>/src instead
+FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS winuae-source
+
+ARG WINUAE_REPO
+ARG WINUAE_COMMIT
+# hadolint ignore=DL3041
+RUN dnf install -y git-core \
+    && dnf clean all \
+    && git clone -q "$WINUAE_REPO" /src \
+    && git -C /src checkout -q "$WINUAE_COMMIT"
+
+
+# the Unix port of WinUAE with SDL3, without the Qt UI and the PPC and FloppyBridge plugins
+FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS winuae-build
+
+# hadolint ignore=DL3041
+RUN dnf install -y gcc-c++ cmake make pkgconf-pkg-config zlib-devel freetype-devel flac-devel \
+        libpng-devel lua-devel SDL3-devel libpcap-devel alsa-lib-devel libmpeg2-devel mesa-libGL-devel \
+    && dnf clean all
+
+COPY --from=winuae-source /src /src
+WORKDIR /build
+RUN cmake -S /src -B . -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+        -DWINUAE_UNIX_WITH_QT_UI=OFF -DWINUAE_UNIX_WITH_PPC_QEMU=OFF -DWINUAE_UNIX_BUILD_QEMU_UAE_PLUGIN=OFF \
+        -DWINUAE_UNIX_WITH_FLOPPYBRIDGE=OFF -DWINUAE_UNIX_BUILD_FLOPPYBRIDGE_PLUGIN=OFF \
+        -DWINUAE_UNIX_BUNDLE_DRIVE_SOUNDS=OFF -DWINUAE_LUA_FETCH=OFF \
+    && cmake --build . --target winuae_unix -j"$(nproc)" \
+    && DESTDIR=/install cmake --install . --strip
+
+
+FROM base AS winuae
+
+# hadolint ignore=DL3041
+RUN dnf install -y SDL3 alsa-lib flac-libs freetype libglvnd-glx libglvnd-opengl libmpeg2 libpcap libpng lua-libs \
+    && dnf clean all
+
+COPY --from=winuae-build /install /
+ARG WINUAE_COMMIT
+LABEL winuae.commit="${WINUAE_COMMIT}"
+
+LABEL org.opencontainers.image.title="amiga-winuae" \
+      org.opencontainers.image.description="WinUAE, Xvfb, X tools, amitools and disk tools for headless Amiga tests"
 
 
 # host tools for the AROS and ApolloOS builds
@@ -122,12 +181,22 @@ RUN /usr/src/aros/configure --target=amiga-m68k --with-cpu=68040 \
        /opt/aros-rom/
 
 
+# AROS alone, what CI passes to the emulator images as AROS_SOURCE
+FROM scratch AS aros-os
+
+COPY --from=aros-build /opt/aros /opt/aros
+COPY --from=aros-build /opt/aros-rom /opt/aros-rom
+
+LABEL org.opencontainers.image.source="https://github.com/pulchart/container-amiga-fsuae"
+
+
 FROM ${AROS_SOURCE} AS aros-files
 
 
 # hadolint ignore=DL3006
-FROM ${BASE} AS aros
+FROM ${EMULATOR_IMAGE} AS aros
 
+ARG EMULATOR
 ARG AROS_COMMIT
 ARG AROS_PRS
 
@@ -138,47 +207,28 @@ ENV AMIGA_SYSTEM=/opt/aros \
     AMIGA_KICKSTART=/opt/aros-rom/aros-amiga-m68k-rom.bin \
     AMIGA_KICKSTART_EXT=/opt/aros-rom/aros-amiga-m68k-ext.bin
 
-LABEL org.opencontainers.image.title="amiga-fsuae-aros" \
-      org.opencontainers.image.description="FS-UAE, Xvfb, amitools and AROS m68k for headless Amiga tests" \
+LABEL org.opencontainers.image.title="amiga-${EMULATOR}-aros" \
+      org.opencontainers.image.description="AROS m68k on amiga-${EMULATOR} for headless Amiga tests" \
       aros.commit="${AROS_COMMIT}" \
       aros.prs="${AROS_PRS}"
 
 
-FROM aros AS test
+FROM aros AS aros-test
 
-# hadolint ignore=SC2016
-RUN w=$(mktemp -d) \
-    && mkdir -p "$w/out" "$w/base" \
-    && printf '%s\n' 'Version >OUT:version.txt' \
-        'RequestChoice >OUT:choice.txt TITLE "Test" BODY "Answer" GADGETS "Yes|No"' 'Echo "DONE" >OUT:done' >"$AMIGA_SYSTEM/S/Startup-Sequence" \
-    && printf '%s\n' "[fs-uae]" "amiga_model = A1200" "cpu = 68040-NOMMU" "fast_memory = 8192" \
-        "kickstart_file = $AMIGA_KICKSTART" "kickstart_ext_file = $AMIGA_KICKSTART_EXT" \
-        "hard_drive_0 = $w/out" "hard_drive_0_label = OUT" "hard_drive_0_priority = -128" \
-        "hard_drive_2 = $AMIGA_SYSTEM" "hard_drive_2_label = Boot" "hard_drive_2_priority = 10" \
-        "joystick_port_1 = none" "uae_cpu_speed = max" "base_dir = $w/base" >"$w/run.fs-uae" \
-    && printf '%s\n' 'fs-uae "$1/run.fs-uae" >"$1/fsuae.log" 2>&1 &' \
-        'for _ in $(seq 120); do [ -e "$1/out/done" ] && break; xdotool key super+v; sleep 1; done' \
-        'python3 -c "from PIL import ImageGrab; ImageGrab.grab(xdisplay=\"\").save(\"$1/screen.png\")"' \
-        'kill -TERM $!; wait $!' >"$w/run.sh" \
-    && xvfb-run -a sh "$w/run.sh" "$w" \
-    && if ! grep -q "Kickstart 51" "$w/out/version.txt" 2>/dev/null; then \
-           echo "AROS did not boot or did not report Kickstart 51" >&2; cat "$w/fsuae.log" >&2; exit 1; \
-       fi \
-    && tr '\r' '\n' <"$w/out/version.txt" \
-    && { grep -q 1 "$w/out/choice.txt" || { echo "xdotool did not answer the requester" >&2; exit 1; }; } \
-    && { [ -s "$w/screen.png" ] || { echo "Pillow took no screenshot" >&2; exit 1; }; }
+COPY boot-test.sh /usr/local/bin/boot-test
+RUN boot-test
 
 
-# AmigaOS stages take the install media from build context amigaos, see README.md
+# AmigaOS stages take the install media from build context amigaos-media, see README.md
 
 FROM base AS amigaos-3.2.3-install
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # hadolint ignore=DL3022
-COPY --from=amigaos AmigaOS3.2/adf /tmp/adf
+COPY --from=amigaos-media AmigaOS3.2/adf /tmp/adf
 # hadolint ignore=DL3022
-COPY --from=amigaos Update3.2.3 /tmp/update
+COPY --from=amigaos-media Update3.2.3 /tmp/update
 
 WORKDIR /tmp/disk
 
@@ -229,7 +279,7 @@ FROM base AS amigaos-3.1-install
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # hadolint ignore=DL3022
-COPY --from=amigaos AmigaOS3.1 /tmp/amigaos
+COPY --from=amigaos-media AmigaOS3.1 /tmp/amigaos
 
 WORKDIR /opt/amigaos3.1
 
@@ -247,66 +297,29 @@ RUN mkdir L \
     && { [ -z "$(find . -iname 'pfs3*')" ] || { echo "AmigaOS has a PFS3 handler" >&2; exit 1; }; }
 
 
-FROM base AS amigaos-3.2.3
-
-COPY --from=amigaos-3.2.3-install /opt/amigaos3.2.3 /opt/amigaos3.2.3
-
-ENV AMIGA_SYSTEM=/opt/amigaos3.2.3 \
-    AMIGA_KICKSTART=/opt/amigaos3.2.3/Devs/Kickstarts/A1200.rom
-
-LABEL org.opencontainers.image.title="amiga-fsuae-amigaos" \
-      org.opencontainers.image.description="FS-UAE, Xvfb, amitools and AmigaOS 3.2.3 for headless Amiga tests, local only" \
-      amigaos.version="3.2.3"
-
-
-FROM base AS amigaos-3.1
-
-COPY --from=amigaos-3.1-install /opt/amigaos3.1 /opt/amigaos3.1
-
-ENV AMIGA_SYSTEM=/opt/amigaos3.1 \
-    AMIGA_KICKSTART=/opt/amigaos3.1/Devs/Kickstarts/A1200.rom
-
-LABEL org.opencontainers.image.title="amiga-fsuae-amigaos" \
-      org.opencontainers.image.description="FS-UAE, Xvfb, amitools and AmigaOS 3.1 for headless Amiga tests, local only" \
-      amigaos.version="3.1"
+# hadolint ignore=DL3006
+FROM amigaos-${AMIGAOS_VERSION}-install AS amigaos-files
 
 
 # hadolint ignore=DL3006
-FROM amigaos-${AMIGAOS_VERSION} AS amigaos-test
+FROM ${EMULATOR_IMAGE} AS amigaos
 
+ARG EMULATOR
 ARG AMIGAOS_VERSION
+COPY --from=amigaos-files /opt/amigaos${AMIGAOS_VERSION} /opt/amigaos${AMIGAOS_VERSION}
 
-# hadolint ignore=SC2016
-RUN w=$(mktemp -d) \
-    && case "$AMIGAOS_VERSION" in 3.1) k=40 ;; *) k=47 ;; esac \
-    && mkdir -p "$w/out" "$w/base" \
-    && rdbtool "$w/disk.hdf" create size=16M + init + add size=100% name=TST0 dostype=DOS3 >/dev/null \
-    && printf '%s\n' 'FailAt 1000' 'MakeDir RAM:T RAM:ENV' 'Assign >NIL: ENV: RAM:ENV' 'Assign >NIL: T: RAM:T' \
-        'Echo "" >RAM:enter' 'Version >OUT:version.txt' 'CPU >OUT:cpu.txt' \
-        'SYS:System/Format DRIVE TST0: NAME Test QUICK NOICONS <RAM:enter >NIL:' \
-        'MakeDir TST0:c' 'Copy C: TST0:c QUIET' 'Delete TST0:c/List QUIET' 'Wait 1' \
-        'C:List TST0:c FILES LFORMAT "%n" >OUT:list.txt' \
-        'RequestChoice >OUT:choice.txt TITLE "Test" BODY "Answer" GADGETS "Yes|No"' 'Echo "DONE" >OUT:done' >"$AMIGA_SYSTEM/S/Startup-Sequence" \
-    && printf '%s\n' "[fs-uae]" "amiga_model = A1200" "cpu = 68040-NOMMU" "chip_memory = 2048" "fast_memory = 8192" \
-        "kickstart_file = $AMIGA_KICKSTART" \
-        "hard_drive_0 = $w/out" "hard_drive_0_label = OUT" "hard_drive_0_priority = -128" \
-        "hard_drive_1 = $w/disk.hdf" "hard_drive_1_type = rdb" "hard_drive_1_controller = ide0" \
-        "hard_drive_2 = $AMIGA_SYSTEM" "hard_drive_2_label = Boot" "hard_drive_2_priority = 10" \
-        "joystick_port_1 = none" "uae_cpu_speed = max" "base_dir = $w/base" >"$w/run.fs-uae" \
-    && printf '%s\n' 'fs-uae "$1/run.fs-uae" >"$1/fsuae.log" 2>&1 &' \
-        'for _ in $(seq 120); do [ -e "$1/out/done" ] && break; xdotool key super+v; sleep 1; done' \
-        'python3 -c "from PIL import ImageGrab; ImageGrab.grab(xdisplay=\"\").save(\"$1/screen.png\")"' \
-        'kill -TERM $!; wait $!' >"$w/run.sh" \
-    && xvfb-run -a sh "$w/run.sh" "$w" \
-    && if ! grep -q "Kickstart $k\." "$w/out/version.txt" 2>/dev/null; then \
-           echo "AmigaOS did not boot or did not report Kickstart $k" >&2; cat "$w/fsuae.log" >&2; exit 1; \
-       fi \
-    && tr '\r' '\n' <"$w/out/version.txt" \
-    && cat "$w/out/cpu.txt" \
-    && { grep -qx Copy "$w/out/list.txt" && ! grep -qx List "$w/out/list.txt" \
-         || { echo "Format, MakeDir, Copy, Delete or List failed on the RDB disk" >&2; exit 1; }; } \
-    && { grep -q 1 "$w/out/choice.txt" || { echo "xdotool did not answer the requester" >&2; exit 1; }; } \
-    && { [ -s "$w/screen.png" ] || { echo "Pillow took no screenshot" >&2; exit 1; }; }
+ENV AMIGA_SYSTEM=/opt/amigaos${AMIGAOS_VERSION} \
+    AMIGA_KICKSTART=/opt/amigaos${AMIGAOS_VERSION}/Devs/Kickstarts/A1200.rom
+
+LABEL org.opencontainers.image.title="amiga-${EMULATOR}-amigaos" \
+      org.opencontainers.image.description="AmigaOS ${AMIGAOS_VERSION} on amiga-${EMULATOR} for headless Amiga tests, local only" \
+      amigaos.version="${AMIGAOS_VERSION}"
+
+
+FROM amigaos AS amigaos-test
+
+COPY boot-test.sh /usr/local/bin/boot-test
+RUN boot-test
 
 
 # ApolloOS for UAE, configured as its BuildApolloOS_UAE workflow
@@ -332,12 +345,22 @@ RUN os-source "$APOLLOOS_REPO" "$APOLLOOS_COMMIT" "$APOLLOOS_PRS" /opt/apolloos-
        /opt/apolloos-rom/
 
 
+# ApolloOS alone, what CI passes to the emulator images as APOLLOOS_SOURCE
+FROM scratch AS apolloos-os
+
+COPY --from=apolloos-build /opt/apolloos /opt/apolloos
+COPY --from=apolloos-build /opt/apolloos-rom /opt/apolloos-rom
+
+LABEL org.opencontainers.image.source="https://github.com/pulchart/container-amiga-fsuae"
+
+
 FROM ${APOLLOOS_SOURCE} AS apolloos-files
 
 
 # hadolint ignore=DL3006
-FROM ${BASE} AS apolloos
+FROM ${EMULATOR_IMAGE} AS apolloos
 
+ARG EMULATOR
 ARG APOLLOOS_COMMIT
 ARG APOLLOOS_PRS
 
@@ -349,39 +372,13 @@ ENV AMIGA_SYSTEM=/opt/apolloos \
     AMIGA_KICKSTART_EXT=/opt/apolloos-rom/aros-amiga-m68k-ext.bin \
     AMIGA_HD_CONTROLLER=uae
 
-LABEL org.opencontainers.image.title="amiga-fsuae-apolloos" \
-      org.opencontainers.image.description="FS-UAE, Xvfb, amitools and ApolloOS for headless Amiga tests" \
+LABEL org.opencontainers.image.title="amiga-${EMULATOR}-apolloos" \
+      org.opencontainers.image.description="ApolloOS on amiga-${EMULATOR} for headless Amiga tests" \
       apolloos.commit="${APOLLOOS_COMMIT}" \
       apolloos.prs="${APOLLOOS_PRS}"
 
 
 FROM apolloos AS apolloos-test
 
-# hadolint ignore=SC2016
-RUN w=$(mktemp -d) \
-    && mkdir -p "$w/out" "$w/base" \
-    && rdbtool "$w/disk.hdf" create size=16M + init + add size=100% name=TST0 dostype=DOS3 >/dev/null \
-    && printf '%s\n' 'FailAt 1000' 'Echo "" >RAM:enter' 'Version >OUT:version.txt' \
-        'SYS:System/Format DRIVE TST0: NAME Test QUICK NOICONS <RAM:enter >NIL:' \
-        'MakeDir TST0:c' 'Copy C: TST0:c QUIET' 'Delete TST0:c/List QUIET' 'Wait 1' \
-        'C:List TST0:c FILES LFORMAT "%n" >OUT:list.txt' \
-        'RequestChoice >OUT:choice.txt TITLE "Test" BODY "Answer" GADGETS "Yes|No"' 'Echo "DONE" >OUT:done' >"$AMIGA_SYSTEM/S/Startup-Sequence" \
-    && printf '%s\n' "[fs-uae]" "amiga_model = A1200" "cpu = 68040-NOMMU" "chip_memory = 2048" "fast_memory = 8192" \
-        "kickstart_file = $AMIGA_KICKSTART" "kickstart_ext_file = $AMIGA_KICKSTART_EXT" \
-        "hard_drive_0 = $w/out" "hard_drive_0_label = OUT" "hard_drive_0_priority = -128" \
-        "hard_drive_1 = $w/disk.hdf" "hard_drive_1_type = rdb" "hard_drive_1_controller = $AMIGA_HD_CONTROLLER" \
-        "hard_drive_2 = $AMIGA_SYSTEM" "hard_drive_2_label = Boot" "hard_drive_2_priority = 10" \
-        "joystick_port_1 = none" "uae_cpu_speed = max" "base_dir = $w/base" >"$w/run.fs-uae" \
-    && printf '%s\n' 'fs-uae "$1/run.fs-uae" >"$1/fsuae.log" 2>&1 &' \
-        'for _ in $(seq 120); do [ -e "$1/out/done" ] && break; xdotool key super+v; sleep 1; done' \
-        'python3 -c "from PIL import ImageGrab; ImageGrab.grab(xdisplay=\"\").save(\"$1/screen.png\")"' \
-        'kill -TERM $!; wait $!' >"$w/run.sh" \
-    && xvfb-run -a sh "$w/run.sh" "$w" \
-    && if ! grep -q "Kickstart 51\." "$w/out/version.txt" 2>/dev/null; then \
-           echo "ApolloOS did not boot or did not report Kickstart 51" >&2; cat "$w/fsuae.log" >&2; exit 1; \
-       fi \
-    && tr '\r' '\n' <"$w/out/version.txt" \
-    && { grep -qx Copy "$w/out/list.txt" && ! grep -qx List "$w/out/list.txt" \
-         || { echo "Format, MakeDir, Copy, Delete or List failed on the RDB disk" >&2; exit 1; }; } \
-    && { grep -q 1 "$w/out/choice.txt" || { echo "xdotool did not answer the requester" >&2; exit 1; }; } \
-    && { [ -s "$w/screen.png" ] || { echo "Pillow took no screenshot" >&2; exit 1; }; }
+COPY boot-test.sh /usr/local/bin/boot-test
+RUN boot-test

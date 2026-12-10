@@ -1,10 +1,11 @@
 #!/bin/bash
-# publish.sh TAG REVISION: copies the <image>-pr:TAG images built from REVISION to their release tags
+# publish.sh TAG REVISION: copies the <image>-pr:TAG images built from REVISION to their release tags;
+# IMAGES lists the images, comma separated
 set -euo pipefail
 tag=$1 revision=$2
-images=(amiga-fsuae amiga-fsuae-aros amiga-fsuae-apolloos)
+IFS=, read -ra names <<<"$IMAGES"
 declare -A versions dates
-for image in "${images[@]}"; do
+for image in "${names[@]}"; do
     src="docker://$REGISTRY/$image-pr:$tag"
     label() { skopeo inspect --format "{{index .Labels \"$1\"}}" "$src"; }
     version=$(label org.opencontainers.image.version)
@@ -18,7 +19,7 @@ for image in "${images[@]}"; do
 done
 echo "| image | tags | digest |"
 echo "|---|---|---|"
-for image in "${images[@]}"; do
+for image in "${names[@]}"; do
     src="docker://$REGISTRY/$image-pr:$tag"
     version=${versions[$image]} date=${dates[$image]}
     for t in "$version" "$version-$date" latest; do
