@@ -27,26 +27,26 @@ env:
   RELEASE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' }}
   # tag of the tested images in the -pr packages
   TAG: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || format('run-{0}', github.run_id) }}
+  # the published images, for publish.sh, delete-pr-images.sh and the cleanup
+  IMAGES: amiga-fsuae,amiga-fsuae-aros,amiga-fsuae-apolloos,amiga-winuae,amiga-winuae-aros,amiga-winuae-apolloos
   # dorny/paths-filter: the files whose change makes a pull request build images
   IMAGE_FILES: |
     images:
       - Containerfile
       - os-source.sh
+      - boot-test.sh
       - .github/workflows/images.yml
 
 jobs:
-  base:
+  # lint, and whether the images are built
+  lint:
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
-      packages: write
-      id-token: write
-      attestations: write
     outputs:
       build: ${{ github.event_name != 'pull_request' || steps.changes.outputs.images == 'true' }}
-      ref: ${{ steps.push.outputs.ref }}
     steps:
       - uses: actions/checkout@v7
       - name: Check whether the pull request changes the images
@@ -62,78 +62,107 @@ jobs:
         run: podman run --rm -i "$HADOLINT" hadolint - <Containerfile
       - name: actionlint
         run: podman run --rm -v "$PWD:/repo:ro" -w /repo "$ACTIONLINT" -color
-      - name: Build amiga-fsuae
-        if: github.event_name != 'pull_request' || steps.changes.outputs.images == 'true'
-        id: build
-        env:
-          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          podman build --target base -t amiga-fsuae .
-          eval "$(podman run --rm amiga-fsuae sh -c 'echo "fedora=$(rpm -E %fedora)"
-            echo "fsuae=$(rpm -q --qf "%{VERSION}" fs-uae)"
-            echo "amitools=$(python3 -c "import importlib.metadata as m; print(m.version(\"amitools\"))")"')"
-          podman build --target base --label "fedora.version=$fedora" --label "fsuae.version=$fsuae" \
-            --label "amitools.version=$amitools" --label "build.date=$(date -u +%Y%m%d)" \
-            --label "org.opencontainers.image.revision=$REVISION" \
-            --label "org.opencontainers.image.version=$fsuae" -t amiga-fsuae .
-          echo "Fedora $fedora, FS-UAE $fsuae, amitools $amitools" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Push amiga-fsuae
-        if: steps.build.outcome == 'success' && (env.OWN_PR == 'true' || env.RELEASE == 'true')
-        id: push
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
-          podman push --digestfile digest amiga-fsuae "$REGISTRY/amiga-fsuae-pr:$TAG"
-          podman logout ghcr.io
-          { echo "digest=$(cat digest)"; echo "ref=$REGISTRY/amiga-fsuae-pr@$(cat digest)"; } >>"$GITHUB_OUTPUT"
-      - name: Attest amiga-fsuae
-        if: steps.push.outcome == 'success'
-        uses: actions/attest@v4
-        with:
-          subject-name: ghcr.io/pulchart/amiga-fsuae
-          subject-digest: ${{ steps.push.outputs.digest }}
 
-  # each OS on the base of this run; a pull request from a fork builds its own base
-  os:
-    needs: base
-    if: needs.base.outputs.build == 'true'
+  # the emulator images side by side
+  fsuae:
+    needs: lint
+    if: needs.lint.outputs.build == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: aros
-            test: test
-          - os: apolloos
-            test: apolloos-test
+    outputs:
+      ref: ${{ steps.push.outputs.ref }}
     env:
-      OS: ${{ matrix.os }}
-      BASE: ${{ needs.base.outputs.ref || 'base' }}
-    steps:
+      EMULATOR: fsuae
+    steps: &emulator-steps
+      - uses: actions/checkout@v7
+      - name: Build amiga-${{ env.EMULATOR }}
+        env:
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          podman build --target "$EMULATOR" -t "amiga-$EMULATOR" .
+          case $EMULATOR in
+            fsuae) version=$(podman run --rm amiga-fsuae rpm -q --qf '%{VERSION}' fs-uae) ;;
+            winuae)
+              podman build --target winuae-build -t winuae-build .
+              version=$(podman run --rm winuae-build sh -c \
+                'sed -n "s/^#define UAE\(MAJOR\|MINOR\|SUBREV\) //p" /src/include/winuae_version.h | paste -sd.') ;;
+          esac
+          [ -n "$version" ] || { echo "amiga-$EMULATOR: no $EMULATOR version" >&2; exit 1; }
+          eval "$(podman run --rm "amiga-$EMULATOR" sh -c 'echo "fedora=$(rpm -E %fedora)"
+            echo "amitools=$(python3 -c "import importlib.metadata as m; print(m.version(\"amitools\"))")"')"
+          podman build --target "$EMULATOR" --label "fedora.version=$fedora" --label "$EMULATOR.version=$version" \
+            --label "amitools.version=$amitools" --label "build.date=$(date -u +%Y%m%d)" \
+            --label "org.opencontainers.image.revision=$REVISION" \
+            --label "org.opencontainers.image.version=$version" -t "amiga-$EMULATOR" .
+          echo "Fedora $fedora, $EMULATOR $version, amitools $amitools" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Push amiga-${{ env.EMULATOR }}
+        if: env.OWN_PR == 'true' || env.RELEASE == 'true'
+        id: push
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          podman push --digestfile digest "amiga-$EMULATOR" "$REGISTRY/amiga-$EMULATOR-pr:$TAG"
+          podman logout ghcr.io
+          { echo "digest=$(cat digest)"; echo "ref=$REGISTRY/amiga-$EMULATOR-pr@$(cat digest)"; } >>"$GITHUB_OUTPUT"
+      - name: Attest amiga-${{ env.EMULATOR }}
+        if: steps.push.outcome == 'success'
+        uses: actions/attest@v4
+        with:
+          subject-name: ghcr.io/pulchart/amiga-${{ env.EMULATOR }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+
+  winuae:
+    needs: lint
+    if: needs.lint.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      ref: ${{ steps.push.outputs.ref }}
+    env:
+      EMULATOR: winuae
+    steps: *emulator-steps
+
+  # each OS alone, beside the emulators: taken from an earlier image with the same <os>.build,
+  # or built and pushed as amiga-<os>-pr; a pull request from a fork leaves the build to assemble
+  os-aros:
+    needs: lint
+    if: needs.lint.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      build: ${{ steps.src.outputs.build }}
+      source: ${{ steps.push.outputs.source || steps.src.outputs.source }}
+    env:
+      OS: aros
+    steps: &os-steps
       - uses: actions/checkout@v7
       - name: Log in to GHCR
         if: env.OWN_PR == 'true' || env.RELEASE == 'true'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
-      # reuse the OS of an earlier image with the same <os>.build
-      - name: Find the ${{ matrix.os }} source
+      - name: Find the ${{ env.OS }} source
         id: src
         env:
           PR: ${{ github.event.number }}
         run: |
-          stage() { awk -v s="$1" '/^FROM /{p = ($NF == s)} p' Containerfile; }
+          stage() { awk -v s="$1" '/^FROM /{p = ($NF == s)} p' Containerfile | grep -v -e '^#' -e '^$'; }
           build=$( { stage os-build; stage "$OS-build"; grep -E "^ARG ${OS^^}_(COMMIT|PRS)=" Containerfile; cat os-source.sh; } |
                    sha256sum | cut -c1-12)
-          source=$OS-build
+          source=
           candidates=("$REGISTRY/amiga-fsuae-$OS:latest")
-          [ "$OWN_PR" = true ] && candidates=("$REGISTRY/amiga-fsuae-$OS-pr:pr-$PR" "${candidates[@]}")
+          [ "$OWN_PR" = true ] && candidates=("$REGISTRY/amiga-$OS-pr:pr-$PR" "${candidates[@]}")
           for image in "${candidates[@]}"; do
             if ! found=$(skopeo inspect --format "{{index .Labels \"$OS.build\"}}|{{.Digest}}" "docker://$image" 2>&1); then
               echo "$image: ${found##*: }"
@@ -146,52 +175,100 @@ jobs:
             fi
             echo "$image: $OS.build '$label', needs $build"
           done
-          echo "$OS from $source on $BASE"
+          echo "$OS from ${source:-its source}" | tee -a "$GITHUB_STEP_SUMMARY"
           { echo "build=$build"; echo "source=$source"; } >>"$GITHUB_OUTPUT"
-      - name: Build and boot ${{ matrix.os }}
+      - name: Build and push ${{ env.OS }}
+        if: steps.src.outputs.source == '' && (env.OWN_PR == 'true' || env.RELEASE == 'true')
+        id: push
         env:
-          SOURCE: ${{ steps.src.outputs.source }}
           BUILD: ${{ steps.src.outputs.build }}
-          TEST: ${{ matrix.test }}
         run: |
-          args=(--build-arg "BASE=$BASE" --build-arg "${OS^^}_SOURCE=$SOURCE")
-          podman build --target "$OS" "${args[@]}" -t "amiga-fsuae-$OS" .
-          podman build --target "$TEST" "${args[@]}" .
-          version=$(podman run --rm "amiga-fsuae-$OS" sed -n 's/^date=//p' "/opt/$OS-rom/source")
-          [ -n "$version" ] || { echo "amiga-fsuae-$OS: no date in /opt/$OS-rom/source" >&2; exit 1; }
+          podman build --target "$OS-os" --label "$OS.build=$BUILD" -t "amiga-$OS" .
+          podman push --digestfile digest "amiga-$OS" "$REGISTRY/amiga-$OS-pr:$TAG"
+          echo "source=$REGISTRY/amiga-$OS-pr@$(cat digest)" >>"$GITHUB_OUTPUT"
+
+  os-apolloos:
+    needs: lint
+    if: needs.lint.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      build: ${{ steps.src.outputs.build }}
+      source: ${{ steps.push.outputs.source || steps.src.outputs.source }}
+    env:
+      OS: apolloos
+    steps: *os-steps
+
+  # each OS on each emulator, with its test stage
+  assemble:
+    needs: [fsuae, winuae, os-aros, os-apolloos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        emulator: [fsuae, winuae]
+        os: [aros, apolloos]
+    env:
+      OS: ${{ matrix.os }}
+      EMULATOR: ${{ matrix.emulator }}
+      IMAGE: amiga-${{ matrix.emulator }}-${{ matrix.os }}
+      EMULATOR_IMAGE: ${{ needs[matrix.emulator].outputs.ref || matrix.emulator }}
+      SOURCE: ${{ needs[format('os-{0}', matrix.os)].outputs.source }}
+      BUILD: ${{ needs[format('os-{0}', matrix.os)].outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Log in to GHCR
+        if: env.OWN_PR == 'true' || env.RELEASE == 'true'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+      - name: Build and boot ${{ matrix.os }} in ${{ matrix.emulator }}
+        run: |
+          args=(--build-arg "EMULATOR=$EMULATOR" --build-arg "EMULATOR_IMAGE=$EMULATOR_IMAGE")
+          [ -n "$SOURCE" ] && args+=(--build-arg "${OS^^}_SOURCE=$SOURCE")
+          podman build --target "$OS" "${args[@]}" -t "$IMAGE" .
+          podman build --target "$OS-test" "${args[@]}" .
+          version=$(podman run --rm "$IMAGE" sed -n 's/^date=//p' "/opt/$OS-rom/source")
+          [ -n "$version" ] || { echo "$IMAGE: no date in /opt/$OS-rom/source" >&2; exit 1; }
           podman build --target "$OS" "${args[@]}" --label "org.opencontainers.image.version=$version" \
-            --label "$OS.version=$version" --label "$OS.build=$BUILD" -t "amiga-fsuae-$OS" .
-          echo "$OS $version from \`$SOURCE\`, the $TEST stage passed" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Push amiga-fsuae-${{ matrix.os }}
+            --label "$OS.version=$version" --label "$OS.build=$BUILD" -t "$IMAGE" .
+          echo "$IMAGE: $OS $version from \`${SOURCE:-its source}\`, $OS-test passed" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Push amiga-${{ matrix.emulator }}-${{ matrix.os }}
         if: env.OWN_PR == 'true' || env.RELEASE == 'true'
         id: push
         run: |
-          podman push --digestfile digest "amiga-fsuae-$OS" "$REGISTRY/amiga-fsuae-$OS-pr:$TAG"
+          podman push --digestfile digest "$IMAGE" "$REGISTRY/$IMAGE-pr:$TAG"
           echo "digest=$(cat digest)" >>"$GITHUB_OUTPUT"
-      - name: Attest amiga-fsuae-${{ matrix.os }}
+      - name: Attest amiga-${{ matrix.emulator }}-${{ matrix.os }}
         if: steps.push.outcome == 'success'
         uses: actions/attest@v4
         with:
-          subject-name: ghcr.io/pulchart/amiga-fsuae-${{ matrix.os }}
+          subject-name: ghcr.io/pulchart/amiga-${{ matrix.emulator }}-${{ matrix.os }}
           subject-digest: ${{ steps.push.outputs.digest }}
 
   # the required check
   images:
-    needs: [base, os]
+    needs: [lint, fsuae, winuae, os-aros, os-apolloos, assemble]
     if: always() && github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - name: Check the image jobs
         env:
-          BASE: ${{ needs.base.result }}
-          OS: ${{ needs.os.result }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "base $BASE, os $OS"
-          [ "$BASE" = success ] && { [ "$OS" = success ] || [ "$OS" = skipped ]; }
+          jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"$NEEDS"
+          jq -e '.lint.result == "success" and all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS" >/dev/null
 
   # a manual run on master: the images it tested get the release tags
   release:
-    needs: [base, os, images]
+    needs: images
     if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
@@ -209,14 +286,16 @@ jobs:
           table=$(.github/scripts/publish.sh "$TAG" "$GITHUB_SHA")
           skopeo logout ghcr.io
           printf 'Published the images of run %s\n\n%s\n' "$GITHUB_RUN_ID" "$table" >>"$GITHUB_STEP_SUMMARY"
-      - name: Keep the newest 10 tagged versions of each image
+      - &keep-newest
+        name: Keep the newest 10 tagged versions of each image
         if: steps.copy.outcome == 'success'
         uses: dataaxiom/ghcr-cleanup-action@v1
         with:
-          packages: amiga-fsuae,amiga-fsuae-aros,amiga-fsuae-apolloos
+          packages: ${{ env.IMAGES }}
           keep-n-tagged: 10
           delete-untagged: true
-      - name: Delete the run images
+      - &delete-tested
+        name: Delete the tested images
         if: always() && steps.copy.outcome != 'failure'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -251,16 +330,5 @@ jobs:
           table=$(.github/scripts/publish.sh "$TAG" "$HEAD")
           skopeo logout ghcr.io
           printf 'Published the images tested in pull request #%s\n\n%s\n' "${TAG#pr-}" "$table" >>"$GITHUB_STEP_SUMMARY"
-          echo "copied=true" >>"$GITHUB_OUTPUT"
-      - name: Keep the newest 10 tagged versions of each image
-        if: steps.copy.outputs.copied == 'true'
-        uses: dataaxiom/ghcr-cleanup-action@v1
-        with:
-          packages: amiga-fsuae,amiga-fsuae-aros,amiga-fsuae-apolloos
-          keep-n-tagged: 10
-          delete-untagged: true
-      - name: Delete the pull request images
-        if: always() && steps.copy.outcome != 'failure'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: .github/scripts/delete-pr-images.sh "$TAG" >>"$GITHUB_STEP_SUMMARY"
+      - *keep-newest
+      - *delete-tested

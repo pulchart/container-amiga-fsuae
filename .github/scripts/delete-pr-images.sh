@@ -1,8 +1,10 @@
 #!/bin/bash
-# delete-pr-images.sh TAG: deletes the TAG and untagged versions of the -pr packages
+# delete-pr-images.sh TAG: deletes the TAG and untagged versions of the -pr packages of
+# IMAGES (comma separated) and of the OS images amiga-aros and amiga-apolloos
 set -euo pipefail
 tag=$1
-for image in amiga-fsuae-pr amiga-fsuae-aros-pr amiga-fsuae-apolloos-pr; do
+IFS=, read -ra names <<<"$IMAGES,amiga-aros,amiga-apolloos"
+for image in "${names[@]/%/-pr}"; do
     api="/users/pulchart/packages/container/$image"
     if ! versions=$(gh api --paginate "$api/versions" --jq '.[] | "\(.id) \(.metadata.container.tags | join(","))"' 2>&1); then
         grep -q "HTTP 404" <<<"$versions" || { echo "$image: $versions" >&2; exit 1; }
