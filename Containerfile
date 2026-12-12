@@ -4,7 +4,7 @@
 ARG FEDORA_VERSION=45
 # <OS>_PRS are merged on top of <OS>_COMMIT, <OS>_SOURCE holds the built OS
 # renovate: datasource=git-refs depName=https://github.com/aros-development-team/AROS currentValue=master
-ARG AROS_COMMIT=be55283a8995086aedb984e3090a6930ab579727
+ARG AROS_COMMIT=6b75b05634864072b89f358bc579e7f0af2fbc81
 ARG AROS_PRS=""
 ARG AROS_SOURCE=aros-build
 # ApolloTeam-dev/ApolloOS is frozen with pull requests disabled, so ApolloOS comes from our fork
@@ -24,7 +24,7 @@ ARG FSUAE_COMMIT=50bb364c5463a8d2a9d9577a6a2611381de4be9d
 # WinUAE from the upstream master branch
 ARG WINUAE_REPO=https://github.com/tonioni/WinUAE.git
 # renovate: datasource=git-refs depName=https://github.com/tonioni/WinUAE currentValue=master
-ARG WINUAE_COMMIT=5d777c86541eb586f67b38df561b73b70ac54706
+ARG WINUAE_COMMIT=55c5930a6a822ef3d1228b3afa68eeb5b4379fc5
 
 # the FS-UAE source; podman build --build-context fs-uae-source=<dir> takes
 # <dir>/src instead

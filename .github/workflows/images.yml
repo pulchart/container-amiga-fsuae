@@ -19,7 +19,7 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io/pulchart
-  HADOLINT: docker.io/hadolint/hadolint:v2.15.1
+  HADOLINT: docker.io/hadolint/hadolint:v2.16.1
   ACTIONLINT: docker.io/rhysd/actionlint:1.7.12
   # a pull request from this repository, which may push and attest
   OWN_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
