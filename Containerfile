@@ -239,20 +239,20 @@ RUN s=/opt/amigaos3.2.3 \
        done \
     && rm -r {workbench3.2,extras3.2,classes3.2,fonts}/Disk.info workbench3.2/S/Startup-sequence \
     && mkdir -p "$s"/{Tools,System,Libs,Locale,Storage,Devs/Kickstarts} \
-    && cp -r workbench3.2/. extras3.2/. classes3.2/. "$s/" \
-    && cp -r fonts "$s/Fonts" \
+    && cp -R workbench3.2/. extras3.2/. classes3.2/. "$s/" \
+    && cp -R fonts "$s/Fonts" \
     && cp install3.2/HDTools/HDToolBox* "$s/Tools/" \
     && cp install3.2/Installer "$s/System/" \
     && cp install3.2/Libs/{workbench,icon}.library "$s/Libs/" \
-    && cp -r locale/Countries "$s/Locale/" \
+    && cp -R locale/Countries "$s/Locale/" \
     && cp storage3.2/{DataTypes,DOSDrivers,Keymaps,Monitors,Printers}.info "$s/Storage/" \
-    && cp -r storage3.2/{Monitors,DOSDrivers} "$s/Storage/" \
-    && cp -r storage3.2/{Classes,C,WBStartup} "$s/" \
-    && cp -r storage3.2/LIBS/. "$s/Libs/" \
-    && cp -r storage3.2/{Printers,Keymaps} "$s/Devs/" \
+    && cp -R storage3.2/{Monitors,DOSDrivers} "$s/Storage/" \
+    && cp -R storage3.2/{Classes,C,WBStartup} "$s/" \
+    && cp -R storage3.2/LIBS/. "$s/Libs/" \
+    && cp -R storage3.2/{Printers,Keymaps} "$s/Devs/" \
     && cp storage3.2/DefIcons/*.info storage3.2/Env-Archive/Pointer.prefs "$s/Prefs/Env-Archive/Sys/" \
     && cp storage3.2/Env-Archive/deficons.prefs "$s/Prefs/Env-Archive/" \
-    && mkdir -p "$s/Prefs/Presets" && cp -r storage3.2/Presets/Pointers "$s/Prefs/Presets/" \
+    && mkdir -p "$s/Prefs/Presets" && cp -R storage3.2/Presets/Pointers "$s/Prefs/Presets/" \
     && mkdir -p "$s/Prefs/Env-Archive/Versions" \
     && cp Update3.2.3/Update/Release "$s/Prefs/Env-Archive/Versions/" \
     && gzip -dc Update3.2.3/Update/Startup-HardDrive.Z >"$s/S/Startup-Sequence" \
