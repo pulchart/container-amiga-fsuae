@@ -4,6 +4,9 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
+  # a weekly rebuild takes in the Fedora package updates
+  schedule:
+    - cron: '23 3 * * 0'
 
 permissions:
   contents: read
@@ -23,8 +26,8 @@ env:
   ACTIONLINT: docker.io/rhysd/actionlint:1.7.12
   # a pull request from this repository, which may push and attest
   OWN_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-  # a manual run on master, which publishes its own build
-  RELEASE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' }}
+  # a manual or scheduled run on master, which publishes its own build
+  RELEASE: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/master' }}
   # tag of the tested images in the -pr packages
   TAG: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || format('run-{0}', github.run_id) }}
   # the published images, for publish.sh, delete-pr-images.sh and the cleanup
@@ -266,10 +269,10 @@ jobs:
           jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"$NEEDS"
           jq -e '.lint.result == "success" and all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS" >/dev/null
 
-  # a manual run on master: the images it tested get the release tags
+  # a manual or scheduled run on master: the images it tested get the release tags
   release:
     needs: images
-    if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: read
